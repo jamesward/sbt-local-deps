@@ -41,6 +41,10 @@ its release. sbt loads the sibling's build, so its tasks can run from this build
 - **Matching:** a library dependency is replaced by the sibling project that publishes it: the same organization
   and name as the project's `projectID`. A multi-module sibling gives each module to the libraries that name it.
 - **Scope:** the project dependency takes the library dependency's configurations (`% Test` stays test-only).
+- **Siblings of siblings:** when a listed sibling depends on another listed one's release, this build uses the
+  other's source in its place too (in the configurations of the dependency it's reached from), and the release is
+  overridden throughout the graph (`dependencyOverrides`), so the versions don't conflict. The sibling's own build
+  still compiles against the release.
 - **Switching:** the file is a build source, so changing it reloads the build at the next command, as an edited
   `build.sbt` does (sbt 2's `onChangedBuildSource`). In the sbt shell, `reload`.
 - **`localDeps`** shows what the file replaces, and what in it does nothing (a directory that isn't a build, a
@@ -49,8 +53,8 @@ its release. sbt loads the sibling's build, so its tasks can run from this build
 ## Limits
 
 - **sbt 2 only.** The plugin extends sbt's `buildDependencies` and Coursier's inter-project dependencies.
-- **Only this build's library dependencies are replaced.** A sibling's own dependency on another sibling stays its
-  release, unless that sibling's build uses the plugin and lists the other in its own `.local-deps`.
+- **Only this build changes.** A sibling's own build (its compile and tests) keeps the releases it declares: from this
+  build, a sibling depending on another listed one compiles against that one's release, and runs with its source.
 - **Project names must differ across builds.** sbt 2 writes every loaded build's output under this build's
   `target/out`, by project name, so two builds with a project of the same name (two `root`s with no `name`) fail to
   load with "Overlapping output directories". Give the sibling's root project a `name`.

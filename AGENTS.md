@@ -26,7 +26,8 @@ Its tools are deferred in Claude Code: load them with ToolSearch (search `sbta`)
 - `LocalDepsFileSuite` covers the file's format. The scripted tests (`src/sbt-test/basic/`) cover the plugin in a
   real sbt: `switch` (one sibling from source in `Test` only, with its own dependencies; a `#` line left as the
   release; the file switched off and on), `modules` (one module of a multi-module sibling, for one subproject; a
-  listed directory that isn't a build), `none` (no file, nothing changes).
+  listed directory that isn't a build), `transitive` (a sibling asking for another listed sibling's release gets its
+  source, at another major version, without a version conflict), `none` (no file, nothing changes).
 - Scripted's shell doesn't check build sources before a command, so the tests `reload` after changing
   `.local-deps`; `switch` checks that the file is a build source (what reloads it for a client).
 - The plugin publishes locally for scripted under dynver's version; on a release tag that version is a published
@@ -46,6 +47,11 @@ Its tools are deferred in Claude Code: load them with ToolSearch (search `sbta`)
   `csrProject` and their own inter-project dependencies. In it, the previous value is read outside the inner
   `Def.task`: inside, `csrInterProjectDependencies.value` would refer to the key being defined (an undefined
   reference at runtime).
+- Only this build's projects get project dependencies: a sibling's build doesn't have the plugin, so a project
+  dependency added to it would leave its own Coursier resolution unable to find the sibling (`Not found`). A sibling
+  another sibling names is reached transitively (`reached`) and added to this build's project, and every sibling's
+  module is a `dependencyOverrides` entry, so the sibling's request for the release isn't an eviction conflict
+  (sbt's semver check failed soness's build on zio-evals asking for zio-decisions 0.2.0).
 - `allDependencies` drops the released module a sibling replaces (same organization and name, another version);
   `libraryDependencies` is left as the build declares it, because the matching reads it.
 - These are sbt internals (`sbt.internal.BuildDependencies`, `csrInterProjectDependencies`); a new sbt 2 release

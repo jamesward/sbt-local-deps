@@ -38,6 +38,7 @@ object LocalDepsPlugin extends AutoPlugin:
 
   // sbt's references are case classes: compared as such
   private given CanEqual[ProjectRef, ProjectRef] = CanEqual.derived
+  private given CanEqual[java.net.URI, java.net.URI] = CanEqual.derived
 
   private def same(a: ModuleID, b: ModuleID): Boolean = a.organization == b.organization && a.name == b.name
 
@@ -68,11 +69,21 @@ object LocalDepsPlugin extends AutoPlugin:
     val refs = loadedBuild.value.allProjectRefs.map(_._1).filter(ref => uris(ref.build))
     Def.setting(refs.zip(projectID.all(ScopeFilter(inProjects(refs*))).value).map(Sibling.apply))
 
-  /** The siblings this project's library dependencies name (not itself). */
-  private val used: Def.Initialize[Seq[Sibling]] = Def.setting:
-    val libraries = libraryDependencies.value
-    val self = thisProjectRef.value
-    siblings.value.filter(s => s.ref != self && libraries.exists(same(_, s.id)))
+  /**
+   * The siblings `ref`'s library dependencies name, and the siblings those name in turn, each with the configurations
+   * of the library dependency of `ref`'s it's reached from.
+   */
+  private def reached(ref: ProjectRef, libraries: Map[ProjectRef, Seq[ModuleID]], sib: Seq[Sibling])
+      : Seq[(Sibling, Option[String])] =
+    def named(from: ProjectRef): Seq[(Sibling, ModuleID)] =
+      libraries.getOrElse(from, Nil).flatMap(l => sib.collect { case s if s.ref != from && same(l, s.id) => s -> l })
+    @annotation.tailrec
+    def closure(frontier: Seq[Sibling], seen: Set[ProjectRef]): Set[ProjectRef] =
+      val next = frontier.flatMap(s => named(s.ref).map(_._1)).filterNot(s => seen(s.ref))
+      if next.isEmpty then seen else closure(next, seen ++ next.map(_.ref))
+    named(ref).flatMap: (direct, library) =>
+      closure(Seq(direct), Set(direct.ref)).toSeq.filter(_ != ref).flatMap(r => sib.find(_.ref == r)).map(_ -> library.configurations)
+    .distinctBy(_._1.ref)
 
   /** What the file replaces, a line each, and what in it does nothing. */
   private val report: Def.Initialize[Seq[String]] = Def.settingDyn:
@@ -83,8 +94,11 @@ object LocalDepsPlugin extends AutoPlugin:
       val sib = siblings.value
       val libraries = all.zip(libraryDependencies.all(ScopeFilter(inProjects(all*))).value)
       val notBuilds = listed.filterNot(LocalDepsFile.isBuild).map(d => s"$Log: $d is not an sbt build; left out")
+      val rootBuild = loadedBuild.value.root
+      val byRef = libraries.toMap
+      val reachedBy = libraries.collect { case (ref, _) if ref.build == rootBuild => ref -> reached(ref, byRef, sib).map(_._1.ref) }
       val replaced = sib.flatMap: s =>
-        val by = libraries.collect { case (ref, ls) if ref != s.ref && ls.exists(same(_, s.id)) => ref.project }
+        val by = reachedBy.collect { case (ref, refs) if refs.contains(s.ref) => ref.project }
         Option.when(by.nonEmpty)(s -> s"$Log: ${coordinates(s.id)} from ${s.ref.build} (project ${s.ref.project}) for ${by.mkString(", ")}")
       val usedBuilds = replaced.map(_._1.ref.build).toSet
       val unused = builds(root).filterNot(dir => usedBuilds(dir.toURI))
@@ -96,16 +110,18 @@ object LocalDepsPlugin extends AutoPlugin:
   override def globalSettings: Seq[Setting[?]] = Seq(
     // the file is a build source: a change to it reloads the build
     checkBuildSources / fileInputs += (LocalRootProject / baseDirectory).value.toGlob / LocalDepsFile.Name,
-    // each library dependency a sibling publishes becomes a dependency on that sibling's project, in its configurations
+    // each library dependency of this build's projects that a sibling publishes becomes a dependency on that sibling's
+    // project, in its configurations, and so do the siblings that one names (its own build stays as it is)
     buildDependencies := Def.settingDyn {
       val before = buildDependencies.value
       val sib = siblings.value
       val all = projects(loadedBuild.value)
+      val root = loadedBuild.value.root
       Def.setting:
-        val libraries = libraryDependencies.all(ScopeFilter(inProjects(all*))).value
-        all.zip(libraries).foldLeft(before) { case (deps, (ref, ls)) =>
-          val added = ls.flatMap(l => sib.collect { case s if s.ref != ref && same(l, s.id) =>
-            ClasspathDep.ResolvedClasspathDependency(s.ref, l.configurations): ClasspathDep[ProjectRef] })
+        val libraries = all.zip(libraryDependencies.all(ScopeFilter(inProjects(all*))).value).toMap
+        all.filter(_.build == root).foldLeft(before) { (deps, ref) =>
+          val added = reached(ref, libraries, sib).map((s, configurations) =>
+            ClasspathDep.ResolvedClasspathDependency(s.ref, configurations): ClasspathDep[ProjectRef])
           if added.isEmpty then deps else deps.addClasspath(ref, added*)
         }
     }.value,
@@ -119,9 +135,11 @@ object LocalDepsPlugin extends AutoPlugin:
     // Coursier resolves inter-project modules from the projects' declared dependencies: the siblings' are added
     csrInterProjectDependencies := Def.uncached(Def.taskDyn {
       val before = csrInterProjectDependencies.value
-      val filter = ScopeFilter(inProjects(used.value.map(_.ref)*))
+      val filter = ScopeFilter(inProjects(siblings.value.map(_.ref)*))
       Def.task((before ++ csrProject.all(filter).value ++ csrInterProjectDependencies.all(filter).value.flatten).distinct)
     }.value),
+    // a sibling's module is its local version wherever it's in the graph (a sibling asks for another's release)
+    dependencyOverrides ++= siblings.value.map(_.id),
     // the released artifact a sibling replaces is left out; the sibling's project (`projectDependencies`) stays
     allDependencies := Def.uncached:
       val sib = siblings.value.map(_.id)
