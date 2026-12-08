@@ -1,0 +1,5 @@
+scalaVersion := "3.9.0"
+organization := "com.example"
+name := "lib"
+version := "1.1.0-SNAPSHOT"
+libraryDependencies += "com.lihaoyi" %% "sourcecode" % "0.4.2"

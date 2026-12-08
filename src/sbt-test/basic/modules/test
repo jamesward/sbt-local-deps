@@ -1,0 +1,4 @@
+# a listed directory that isn't a build (missing/) is left out, and the rest still works
+> check
+> web/compile
+> localDeps

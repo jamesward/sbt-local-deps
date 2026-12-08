@@ -1,0 +1,16 @@
+# lib from source, in Test only; fansi (commented out) is its release
+> checkOn
+> Test/compile
+> localDeps
+# the file is a build source: a client's next command reloads the build after it changes (scripted's shell doesn't
+# check build sources, so it reloads itself)
+> checkWatched
+# lib switched off: lib is its release again
+$ copy-file changes/off .local-deps
+> reload
+> checkOff
+# and back on
+$ copy-file changes/on .local-deps
+> reload
+> checkOn
+> Test/compile

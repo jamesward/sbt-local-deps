@@ -1,0 +1,11 @@
+/.bsp/
+/.idea/
+/target/
+/project/project
+/project/target
+
+# Agent Skills extracted by the build
+/.kiro/skills/
+
+# this build's own sibling checkouts (sbt-local-deps), never committed
+/.local-deps
