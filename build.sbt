@@ -25,7 +25,7 @@ scalacOptions ++= Seq(
   "-Werror",
 )
 
-libraryDependencies += "org.scalameta" %% "munit" % "1.3.6" % Test
+libraryDependencies += "org.scalameta" %% "munit" % "1.3.7" % Test
 
 scriptedLaunchOpts ++= Seq(
   s"-Dplugin.version=${version.value}",
